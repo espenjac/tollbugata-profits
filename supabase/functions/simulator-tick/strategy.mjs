@@ -2300,13 +2300,173 @@ function screen(stocks, criteria) {
 		atHighCount
 	};
 }
+// src/core/insiderTrades.ts
+var BUY_VERBS = "bought|purchased|acquired|purchase of|buying|kjøpt|kjøpte|kjøper|ervervet|ervervelse av";
+var SELL_VERBS = "sold|sells|selling|sale of|disposed|solgt|solgte|selger|avhendet";
+var SHARE_COUNT = new RegExp(`\\b(?:${BUY_VERBS}|${SELL_VERBS})\\b[\\s\\S]{0,70}?(\\d[\\d.,\\s\\u00a0]*)\\s+(?:[A-Z0-9.-]+\\s+)?(?:ordinary\\s+)?(?:shares?|aksjer)\\b`, "i");
+function parseInteger(value) {
+	const parsed = Number(value.replace(/[^\d]/g, ""));
+	return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+function parseDecimal(value) {
+	let text = value.trim().replace(/[\s\u00a0]/g, "").replace(/[.,]+$/, "");
+	if (!text) return null;
+	const comma = text.lastIndexOf(",");
+	const dot = text.lastIndexOf(".");
+	if (comma >= 0 && dot >= 0) {
+		const decimalAt = Math.max(comma, dot);
+		const decimal = text.slice(decimalAt + 1);
+		text = `${text.slice(0, decimalAt).replace(/[.,]/g, "")}.${decimal}`;
+	} else if (comma >= 0 || dot >= 0) {
+		const at = Math.max(comma, dot);
+		const decimals = text.length - at - 1;
+		if (decimals > 0 && decimals <= 2) text = `${text.slice(0, at).replace(/[.,]/g, "")}.${text.slice(at + 1)}`;
+		else text = text.replace(/[.,]/g, "");
+	}
+	const parsed = Number(text);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+function actionAndShares(body) {
+	const actionText = body.replace(new RegExp(`\\b(?:no|not|never|did not|has not|have not)\\b[^.!?\\n]{0,60}\\b(?:${BUY_VERBS}|${SELL_VERBS})\\b`, "gi"), "");
+	const match = SHARE_COUNT.exec(actionText);
+	if (!match) {
+		if (new RegExp(`\\b(?:${BUY_VERBS})\\b`, "i").test(actionText)) return {
+			action: "buy",
+			shares: null
+		};
+		if (new RegExp(`\\b(?:${SELL_VERBS})\\b`, "i").test(actionText)) return {
+			action: "sell",
+			shares: null
+		};
+		return {
+			action: "unknown",
+			shares: null
+		};
+	}
+	const verb = match[0].match(new RegExp(`(?:${BUY_VERBS}|${SELL_VERBS})`, "i"))?.[0] ?? "";
+	return {
+		action: new RegExp(`^(?:${SELL_VERBS})$`, "i").test(verb) ? "sell" : new RegExp(`^(?:${BUY_VERBS})$`, "i").test(verb) ? "buy" : "other",
+		shares: parseInteger(match[1])
+	};
+}
+function priceInNok(body) {
+	for (const pattern of [/(?:average\s+price(?:\s+of)?|price\s+of|at\s+(?:an\s+)?average\s+price(?:\s+of)?|at\s+a\s+price\s+of|til\s+(?:en\s+)?(?:gjennomsnittlig\s+)?(?:kurs|pris)(?:\s+på)?|kurs(?:\s+på)?)\s*(NOK|kr\.?|EUR|DKK)\s*([\d][\d.,\s\u00a0]*)/i, /\bat\s+(NOK|kr\.?|EUR|DKK)\s*([\d][\d.,\s\u00a0]*)\s+per\s+(?:share|aksje)/i]) {
+		const match = pattern.exec(body);
+		if (!match || !/^NOK|kr\.?$/i.test(match[1])) continue;
+		const price = parseDecimal(match[2]);
+		if (price !== null) return price;
+	}
+	return null;
+}
+function holdingAfter(body) {
+	const pattern = /\b(?:holds?|owns?|holding)\s+([\d][\d.,\s\u00a0]*)\s+(?:ordinary\s+)?(?:shares?|aksjer)\b/gi;
+	let match;
+	while ((match = pattern.exec(body)) !== null) {
+		const value = parseInteger(match[1]);
+		if (value !== null) return value;
+	}
+	return null;
+}
+var ROLE_PATTERNS = [
+	[/\b(?:CEO|chief executive officer|group chief executive|administrerende direktør|konsernsjef)\b/i, "CEO"],
+	[/\b(?:CFO|chief financial officer|finansdirektør)\b/i, "CFO"],
+	[/\b(?:chair(?:man|person|woman)? of the board|board chair|styreleder)\b/i, "Styreleder"],
+	[/\b(?:COO|chief operating officer|driftsdirektør)\b/i, "COO"],
+	[/\b(?:CTO|chief technology officer)\b/i, "CTO"],
+	[/\b(?:board member|director|styremedlem)\b/i, "Styremedlem"],
+	[/\b(?:primary insider|primærinnsider|PDMR)\b/i, "Primærinnsider"]
+];
+function personAndRole(body) {
+	let role = null;
+	let roleMatch = null;
+	let firstRoleMatch = null;
+	for (const [pattern, label] of ROLE_PATTERNS) {
+		const match = pattern.exec(body);
+		if (match) {
+			if (!firstRoleMatch || match.index < firstRoleMatch.index) {
+				firstRoleMatch = match;
+				role = label;
+			}
+			if (!roleMatch || match.index < roleMatch.index) roleMatch = match;
+		}
+	}
+	if (!roleMatch) return {
+		name: null,
+		role: null
+	};
+	const namedRoleMatch = firstRoleMatch ?? roleMatch;
+	const before = body.slice(Math.max(0, namedRoleMatch.index - 100), namedRoleMatch.index);
+	const after = body.slice(namedRoleMatch.index + namedRoleMatch[0].length, namedRoleMatch.index + namedRoleMatch[0].length + 100);
+	const beforeMatch = /([\p{Lu}][\p{L}'’.-]+(?:\s+[\p{Lu}][\p{L}'’.-]+){1,3})\s*,?\s*$/u.exec(before);
+	if (beforeMatch) return {
+		name: beforeMatch[1].trim(),
+		role
+	};
+	return {
+		name: /^\s*(?:and\s+)?([\p{Lu}][\p{L}'’.-]+(?:\s+[\p{Lu}][\p{L}'’.-]+){1,3})\b/u.exec(after)?.[1]?.trim() ?? null,
+		role
+	};
+}
+function normalizeTicker$1(ticker) {
+	return ticker.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function parseInsiderTrades(messages, performanceByTicker = /* @__PURE__ */ new Map()) {
+	const trades = messages.map((message) => {
+		const body = message.body ?? "";
+		const { action, shares } = actionAndShares(body);
+		const priceNok = priceInNok(body);
+		const holding = holdingAfter(body);
+		const { name, role } = personAndRole(body);
+		const publishedAt = new Date(message.publishedAt);
+		const performance = performanceByTicker.get(normalizeTicker$1(message.ticker));
+		const ownershipIncreasePct = action === "buy" && shares !== null && holding !== null && holding > shares ? shares / (holding - shares) * 100 : null;
+		return {
+			messageId: message.messageId,
+			ticker: message.ticker,
+			company: message.company,
+			title: message.title,
+			publishedAt,
+			url: message.url,
+			action,
+			insiderName: name,
+			role,
+			shares,
+			priceNok,
+			valueNok: shares !== null && priceNok !== null ? shares * priceNok : null,
+			holdingAfter: holding,
+			holdingIncreasePct: ownershipIncreasePct,
+			simultaneousBuyers: null,
+			dayReturn: performance?.dayReturn ?? null,
+			weekReturn: performance?.weekReturn ?? null,
+			monthReturn: performance?.monthReturn ?? null,
+			detailAvailable: message.detailAvailable
+		};
+	});
+	const buyersByTickerDay = /* @__PURE__ */ new Map();
+	for (const trade of trades) {
+		if (trade.action !== "buy" || !trade.insiderName || !Number.isFinite(trade.publishedAt.getTime())) continue;
+		const key = `${normalizeTicker$1(trade.ticker)}|${trade.publishedAt.toISOString().slice(0, 10)}`;
+		const buyers = buyersByTickerDay.get(key) ?? /* @__PURE__ */ new Set();
+		buyers.add(trade.insiderName.toLocaleLowerCase("nb-NO"));
+		buyersByTickerDay.set(key, buyers);
+	}
+	for (const trade of trades) {
+		if (trade.action !== "buy" || !Number.isFinite(trade.publishedAt.getTime())) continue;
+		const key = `${normalizeTicker$1(trade.ticker)}|${trade.publishedAt.toISOString().slice(0, 10)}`;
+		trade.simultaneousBuyers = buyersByTickerDay.get(key)?.size ?? null;
+	}
+	return trades.sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
+}
 // src/core/trend.ts
 var TREND_MAX_ENTRY_DISTANCE = .05;
-var TREND_MIN_STOP_PCT = .05;
-var TREND_MAX_STOP_PCT = .1;
+var TREND_INITIAL_STOP_PCT = .05;
 var TREND_MIN_AVERAGE_TURNOVER = 3e6;
 function clamp(value, min = 0, max = 1) {
 	return Math.max(min, Math.min(max, value));
+}
+/** Tighten the trailing distance linearly from 5% to 1% over 60 trading days. */
+function trendStopPct(heldTradingDays) {
+	return TREND_INITIAL_STOP_PCT - clamp((Math.max(1, heldTradingDays) - 1) / 59) * .04;
 }
 function eligible(stock) {
 	const turnover = averageTurnover(stock);
@@ -2331,7 +2491,7 @@ function buildTrendIdeas(stocks, capital, buyFee) {
 		if (!eligible(stock)) continue;
 		const trigger = stock.previousDayHigh * 1.003;
 		const entry = Math.max(stock.close, trigger);
-		const stopPct = clamp(atrPct(stock) * 2, TREND_MIN_STOP_PCT, TREND_MAX_STOP_PCT);
+		const stopPct = TREND_INITIAL_STOP_PCT;
 		const shares = Math.floor(Math.max(0, capital - buyFee) / entry);
 		const invalidation = stock.sma20 * .99;
 		if (shares <= 0 || invalidation >= stock.close) continue;
@@ -2341,7 +2501,7 @@ function buildTrendIdeas(stocks, capital, buyFee) {
 			invalidation,
 			entry,
 			stopPct,
-			stopPrice: entry * (1 - stopPct),
+			stopPrice: entry * .95,
 			shares,
 			score: score(stock)
 		});
@@ -2350,7 +2510,7 @@ function buildTrendIdeas(stocks, capital, buyFee) {
 }
 // src/core/simulator.ts
 /**
-* Forward paper trading for the Swing, Etrade and Trend modes.
+* Forward paper trading for the Swing, Etrade, Trend and Insider modes.
 *
 * The simulator only decides long trades and never talks to a broker. Each
 * mode has its own 5 000 kr portfolio and can hold at most one stock at a time.
@@ -2358,6 +2518,9 @@ function buildTrendIdeas(stocks, capital, buyFee) {
 * so the same core rules used by the app are applied to the paper portfolio.
 */
 var SIM_STARTING_CASH = 5e3;
+var INSIDER_MAX_SIGNAL_AGE_MS = 864e5;
+var INSIDER_STOP_PCT = .05;
+var INSIDER_MAX_HOLDING_DAYS = 20;
 function money(value) {
 	return Math.round(value * 100) / 100;
 }
@@ -2365,7 +2528,8 @@ function emptyPortfolioState(cash = SIM_STARTING_CASH) {
 	return {
 		cash: money(cash),
 		position: null,
-		pending: null
+		pending: null,
+		lastSignalId: null
 	};
 }
 function stockFor(snapshot, ticker) {
@@ -2669,6 +2833,8 @@ function manageTrend(context) {
 	const position = state.position;
 	if (position === null) return;
 	const price = updatePrice(position, stockFor(context.snapshot, position.ticker));
+	const held = tradingDaysHeld(position.entryAt, context.now) ?? 0;
+	position.stopPct = trendStopPct(held);
 	position.stopPrice = Math.max(position.stopPrice, money(position.highestPrice * (1 - position.stopPct)));
 	if (price <= position.stopPrice) {
 		executeSell(context, {
@@ -2679,7 +2845,7 @@ function manageTrend(context) {
 		});
 		return;
 	}
-	if ((tradingDaysHeld(position.entryAt, context.now) ?? 0) >= position.maxHoldingDays) executeSell(context, {
+	if (held >= position.maxHoldingDays) executeSell(context, {
 		quantity: position.shares,
 		price,
 		fee: settings.trade.sellFee,
@@ -2756,17 +2922,78 @@ function openTrend(context) {
 		reason
 	};
 }
-function tick(mode, state, snapshot, settings, now, today) {
+function manageInsider(context) {
+	const { state, settings } = context;
+	const position = state.position;
+	if (position === null) return;
+	const price = updatePrice(position, stockFor(context.snapshot, position.ticker));
+	position.stopPrice = Math.max(position.stopPrice, money(position.highestPrice * (1 - position.stopPct)));
+	if (price <= position.stopPrice) {
+		executeSell(context, {
+			quantity: position.shares,
+			price,
+			fee: settings.trade.sellFee,
+			reason: "Innside trailing stop"
+		});
+		return;
+	}
+	if (position.targetPrice !== null && price >= position.targetPrice) {
+		executeSell(context, {
+			quantity: position.shares,
+			price,
+			fee: settings.trade.sellFee,
+			reason: "Innside gevinstmål"
+		});
+		return;
+	}
+	if ((tradingDaysHeld(position.entryAt, context.now) ?? 0) >= position.maxHoldingDays) executeSell(context, {
+		quantity: position.shares,
+		price,
+		fee: settings.trade.sellFee,
+		reason: "Innside tidsstopp"
+	});
+}
+function openInsider(context) {
+	const { state, settings, insiderTrades, now } = context;
+	const previousSignalId = state.lastSignalId;
+	state.lastSignalId = insiderTrades.reduce((latest, item) => Number.isSafeInteger(item.messageId) ? Math.max(latest, item.messageId) : latest, previousSignalId ?? 0) || null;
+	if (context.sold || state.position !== null || insiderTrades.length === 0) return;
+	const signal = parseInsiderTrades(insiderTrades).filter((trade) => {
+		const age = now.getTime() - trade.publishedAt.getTime();
+		return trade.action === "buy" && trade.messageId > (previousSignalId ?? 0) && Number.isFinite(age) && age >= 0 && age <= INSIDER_MAX_SIGNAL_AGE_MS && insiderTrades.find((item) => item.messageId === trade.messageId)?.detailAvailable !== false;
+	}).filter((trade) => stockFor(context.snapshot, trade.ticker) !== null).sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime() || b.messageId - a.messageId)[0];
+	if (signal === void 0) return;
+	const stock = stockFor(context.snapshot, signal.ticker);
+	if (stock === null || !Number.isFinite(stock.close) || stock.close <= 0) return;
+	const shares = Math.floor((state.cash - settings.trade.buyFee) / stock.close);
+	const insiderDetails = [signal.insiderName, signal.role].filter(Boolean).join(" · ");
+	const reason = `Innsidekjøp: ${stock.ticker}` + (insiderDetails ? ` – ${insiderDetails}` : "") + (signal.shares !== null ? `; meldt kjøp ${signal.shares.toLocaleString("nb-NO")} aksjer` : "; kjøpsantall ikke oppgitt") + `; NewsWeb ${signal.publishedAt.toISOString().slice(0, 16)}`;
+	executeBuy(context, {
+		ticker: stock.ticker,
+		shares,
+		price: stock.close,
+		fee: settings.trade.buyFee,
+		reason,
+		stopPrice: money(stock.close * .95),
+		stopPct: INSIDER_STOP_PCT,
+		targetPrice: money(stock.close * 1.1),
+		targets: [],
+		maxHoldingDays: INSIDER_MAX_HOLDING_DAYS
+	});
+}
+function tick(mode, state, snapshot, insiderTrades, settings, now, today) {
 	const context = {
 		mode,
 		snapshot,
+		insiderTrades,
 		settings,
 		now,
 		today,
 		state: {
 			cash: money(state.cash),
 			position: state.position === null ? null : { ...state.position },
-			pending: state.pending === null ? null : { ...state.pending }
+			pending: state.pending === null ? null : { ...state.pending },
+			lastSignalId: state.lastSignalId ?? null
 		},
 		trades: [],
 		sold: false,
@@ -2778,9 +3005,12 @@ function tick(mode, state, snapshot, settings, now, today) {
 	} else if (mode === "etrade") {
 		manageEtrade(context);
 		openEtrade(context);
-	} else {
+	} else if (mode === "trend") {
 		manageTrend(context);
 		openTrend(context);
+	} else {
+		manageInsider(context);
+		openInsider(context);
 	}
 	const positionValue = context.state.position === null ? 0 : money(context.state.position.shares * context.state.position.lastPrice);
 	return {
@@ -2805,13 +3035,15 @@ function runSimulatorTick(input) {
 	for (const mode of [
 		"swing",
 		"etrade",
-		"trend"
+		"trend",
+		"insider"
 	]) {
 		const state = input.states[mode] ?? emptyPortfolioState();
-		results.push(tick(mode, state, input.snapshot, input.settings, now, today));
+		results.push(tick(mode, state, input.snapshot, input.insiderTrades ?? [], input.settings, now, today));
 	}
 	return results;
 }
+// src/core/market.ts
 var SCANNER_COLUMNS = [
 	"name",
 	"description",
@@ -2844,8 +3076,7 @@ var SCANNER_COLUMNS = [
 	"high",
 	"high[1]",
 	"low",
-	"VWAP",
-	...Array.from({ length: 126 }, (_, index) => `low[${126 - index}]`)
+	"VWAP"
 ];
 var MarketDataError = class extends Error {
 	constructor(message) {
@@ -2928,11 +3159,7 @@ function parseScannerPayload(payload, growthTickers = []) {
 			high: numberValue(values.get("high")),
 			previousDayHigh: numberValue(values.get("high[1]")),
 			low: numberValue(values.get("low")),
-			vwap: numberValue(values.get("VWAP")),
-			recentLows: Array.from({ length: 126 }, (_, index) => {
-				const value = numberValue(values.get(`low[${126 - index}]`));
-				return value !== null && value > 0 ? value : null;
-			})
+			vwap: numberValue(values.get("VWAP"))
 		});
 	}
 	return stocks;
@@ -2968,6 +3195,27 @@ function parseMarketSnapshot(data, now = /* @__PURE__ */ new Date()) {
 	const growthTickers = new Set(Array.isArray(data.growth?.tickers) ? data.growth.tickers : []);
 	const stocks = parseScannerPayload(data.scan.payload, growthTickers);
 	if (stocks.length === 0) throw new Error("TradingView returnerte ingen aksjer for Oslo Børs.");
+	const lowsByTicker = data.trendlineHistory?.lowsByTicker ?? {};
+	const highsByTicker = data.trendlineHistory?.highsByTicker ?? {};
+	const datesByTicker = data.trendlineHistory?.datesByTicker ?? {};
+	const normalizedHistory = new Map(Object.entries(lowsByTicker).map(([ticker, lows]) => [normalizeTicker(ticker), lows]));
+	const normalizedDates = new Map(Object.entries(datesByTicker).map(([ticker, dates]) => [normalizeTicker(ticker), dates]));
+	const normalizedHighs = new Map(Object.entries(highsByTicker).map(([ticker, highs]) => [normalizeTicker(ticker), highs]));
+	for (const stock of stocks) {
+		const key = normalizeTicker(stock.ticker);
+		const history = normalizedHistory.get(key);
+		if (Array.isArray(history)) stock.recentLows = history.map((low) => {
+			const value = typeof low === "number" ? low : Number(low);
+			return Number.isFinite(value) && value > 0 ? value : null;
+		});
+		const highs = normalizedHighs.get(key);
+		if (Array.isArray(highs)) stock.recentHighs = highs.map((high) => {
+			const value = typeof high === "number" ? high : Number(high);
+			return Number.isFinite(value) && value > 0 ? value : null;
+		});
+		const dates = normalizedDates.get(key);
+		if (Array.isArray(dates)) stock.recentLowDates = dates.map((date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);
+	}
 	const newsFetchedAt = data.news?.fetchedAt ? new Date(data.news.fetchedAt) : now;
 	const newsSince = data.news?.since ? new Date(data.news.since) : /* @__PURE__ */ new Date(now.getTime() - 864e5);
 	let news;
@@ -2989,7 +3237,8 @@ function parseMarketSnapshot(data, now = /* @__PURE__ */ new Date()) {
 		},
 		news,
 		benchmark: parseBenchmark(data.benchmark, now),
-		generatedAt: data.generatedAt ? new Date(data.generatedAt) : now
+		generatedAt: data.generatedAt ? new Date(data.generatedAt) : now,
+		trendlineHistoryWarning: data.trendlineHistory?.warning ?? null
 	};
 }
 export { DEFAULT_SETTINGS, SIM_STARTING_CASH, emptyPortfolioState, marketSession, mergeSettings, osloDateString, parseMarketSnapshot, runSimulatorTick, simulatorMayTick };

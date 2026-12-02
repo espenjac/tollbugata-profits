@@ -26,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </NavLink>
           <NavLink to="/etrade">Etrade</NavLink>
           <NavLink to="/trendlinjer">Trendlinjer</NavLink>
+          <NavLink to="/innsidehandler">Innsidehandler</NavLink>
           <NavLink to="/simulator">Simulator</NavLink>
           <NavLink to="/logg">Handelsdagbok</NavLink>
         </nav>

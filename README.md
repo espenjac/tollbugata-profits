@@ -17,8 +17,9 @@ Aktiv app er en statisk React-PWA:
 - **Supabase Auth med Google** for eier og inviterte brukere.
 - **Supabase Postgres** med RLS for konto, handler, saldojusteringer,
   rapporter, innstillinger og papirhandel.
-- **Tre Edge Functions**: `market-snapshot` henter TradingView, Euronext Growth
-  og NewsWeb server-side og cacher svarene, `simulator-tick` kjører
+- **Fire Edge Functions**: `market-snapshot` henter TradingView, Euronext Growth
+  og NewsWeb server-side og cacher svarene, `insider-trades` henter NewsWebs
+  ledertransaksjoner for innsidekjøpsradaren, `simulator-tick` kjører
   papirhandlerne på en `pg_cron`-plan, og `nordnet-quote` henter siste Nordnet-kurs
   til kjøpsknappene i journalen. NewsWeb blokkerer nettleser-CORS, derfor
   må markedsdata gå via Supabase.
@@ -39,6 +40,12 @@ Oppsett:
 - Én hovedkandidat, anbefalte alternativer og egne blokkerte kandidater.
 - «Ingen anbefalte kandidater i dag – vurder å stå over» når ingen er gode nok.
 - Nyhetsliste fra NewsWeb med enkel positiv/negativ/nøytral-analyse.
+- **Innsidekjøpsradar** med 30 dagers ledertransaksjoner fra NewsWeb. Viser
+  kjøp/salg, og sorterer på størrelse, samtidige innsidere, oppgitt økning i
+  beholdning, lederrolle og aksjenes utvikling siste dag, 7 dager og måned.
+  Nyeste først er standard.
+  Ukjente detaljer vises som manglende; dette er ikke en fullstendig historisk
+  transaksjonsdatabase.
 - Handelsplan med hele aksjer, kurtasje, mål, stop, reward/risk og scenarier.
 - Standard er swingplan med 2–5 handledager. Stopen settes til 1,2 × ATR,
   begrenset til 4–6 %, og målet til 1,8 × stop, begrenset til 8–10 %.
@@ -64,11 +71,13 @@ Oppsett:
   havner på «På radaren» i stedet for i de klare ideene. Etrade-ideene lagres
   ikke som historikk og bygges på nytt fra ferskeste kurs hver gang. Modusen er
   long only; short-ideer er bevisst ikke en del av appen.
-- **Simulator** på `/simulator` sammenligner tre papirporteføljer: Swing, Etrade
-  og Trend. Alle starter med 5 000 kr. En planlagt Edge Function sjekker
-  markedet hvert femte minutt. Trend krever en positiv 20/50-dagers trend og
-  brudd over forrige dags topp; den har ATR-trailing stop og ingen fast
-  gevinstgrense. Hver modus eier maks én
+- **Simulator** på `/simulator` sammenligner fire papirporteføljer: Swing, Etrade,
+  Trend og Innside. Alle starter med 5 000 kr. En planlagt Edge Function sjekker
+  markedet hvert femte minutt. Innside reagerer på et nytt, parsérbart NewsWeb-
+  innsidekjøp publisert de siste 24 timene; den bruker 5 % trailing stop, 10 %
+  gevinstmål og tidsstopp etter 20 handledager. Trend krever en positiv 20/50-dagers trend og
+  brudd over forrige dags topp; trailing-avstanden strammes fra 5 % til 1 %
+  over 60 handledager, uten fast gevinstgrense. Hver modus eier maks én
   aksje om gangen, betaler 29 kr i kurtasje hver vei og registrerer alle kjøp og
   salg med kort kjøpsbegrunnelse. Fanen viser utviklingsgraf, nøkkeltall,
   Nordnet-lenker og separate handler per modus.

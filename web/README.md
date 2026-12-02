@@ -71,6 +71,13 @@ npm run preview    # forhåndsvis produksjonsbygget
   caches per ticker; de er ikke tilgjengelige fra TradingView-scannerens
   historikkolonner. Skanneren krever minst 1,5 % ATR og 3 mill. kr i
   snittomsetning, og merker svakere tekniske oppsett.
+- `src/pages/InsiderTradesPage.tsx` er `/innsidehandler`. Den viser NewsWeb-
+  meldinger fra transaksjonskategori 1102 for 30 dager, forsøker å parse pris,
+  aksjeantall, rolle og beholdning fra meldingsteksten, og lenker til originalen.
+  Viser også aksjens markedsutvikling for siste dag, 7 dager og måned.
+  `src/core/insiderTrades.ts` parser og sorterer bare eksplisitt oppgitte felt;
+  NewsWebs formater varierer, så ukjente verdier vises tomme. Edge Function
+  `insider-trades` henter detaljer server-side og cacher i 15 minutter.
 - `src/pages/JournalPage.tsx` er `/logg`. Den henter bare Supabase-data og
   kontakter aldri markeds-API-ene. Åpne posisjoner viser gevinstmål og stop
   regnet fra faktisk snittkost, antall handledager og tidsstopp etter 5 dager.
@@ -82,14 +89,18 @@ npm run preview    # forhåndsvis produksjonsbygget
   viser en feilmelding hvis kursen ikke kan hentes, og navigerer først etter at
   kursen er mottatt. `src/core/journalPrefill.ts` bygger og parser URL-en, mens
   `src/core/nordnet.ts` gir Nordnet-slug per ticker.
-- `src/core/simulator.ts` inneholder papirhandel-logikken for Swing, Etrade og
-  Trend. Alle modusene har 5 000 kr, eier maks én aksje og betaler 29 kr i
+- `src/core/simulator.ts` inneholder papirhandel-logikken for Swing, Etrade,
+  Trend og Innside. Alle modusene har 5 000 kr, eier maks én aksje og betaler 29 kr i
   kurtasje hver vei. Trend krever positiv SMA20/SMA50- og måned/kvartalstrend,
-  går inn ved brudd på forrige dags topp og lar gevinster løpe med ATR-trailing
-  stop. `src/core/edge.ts` eksporterer den delte kjernen til
+  går inn ved brudd på forrige dags topp og lar gevinster løpe med en trailing
+  stop som strammes fra 5 % til 1 % over 60 handledager. Innside handler på nye
+  NewsWeb-kjøpsmeldinger som er under 24 timer gamle, med 5 % trailing stop,
+  10 % gevinstmål og 20 handledagers tidsstopp. Signal-ID lagres per portefølje
+  for å hindre gjentatte kjøp på samme melding.
+  `src/core/edge.ts` eksporterer den delte kjernen til
   `simulator-tick`-funksjonen, og `npm run build:edge` lager
   `supabase/functions/simulator-tick/strategy.mjs`.
-- `src/pages/SimulatorPage.tsx` er `/simulator`. Den viser alle tre porteføljene,
+- `src/pages/SimulatorPage.tsx` er `/simulator`. Den viser alle fire porteføljene,
   en graf fra `sim_equity_daily` med OSEBX-indeksen normalisert til samme
   startverdi, Nordnet-lenker fra tickere, kjøpsbegrunnelser og separate
   kjøp/salg-tabs per modus.

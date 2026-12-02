@@ -5,10 +5,12 @@ Appen bruker Supabase til:
 - Google-innlogging.
 - `accounts`, `trades`, `cash_adjustments`, `reports`, `settings` og `profiles`.
 - `market_cache`, som bare Edge Function med service role kan lese.
-- `sim_portfolios`, `sim_trades`, `sim_equity` og `sim_ticks` for de to
+- `sim_portfolios`, `sim_trades`, `sim_equity` og `sim_ticks` for de fire
   papirporteføljene. Inviterte brukere kan lese; bare service role kan skrive.
 - Edge Function `market-snapshot`, som henter TradingView, Euronext Growth og
   NewsWeb server-side fordi NewsWeb blokkerer nettleser-CORS.
+- Edge Function `insider-trades`, som henter de siste 30 dagene med NewsWeb-
+  meldinger i kategorien Managers' Transaction og meldingstekstene til radaren.
 - Edge Function `simulator-tick`, som kjører papirhandlene på en `pg_cron`-plan.
 - Edge Function `nordnet-quote`, som henter siste Nordnet-kurs til
   kjøpsknappene i journalen.
@@ -48,7 +50,8 @@ egenkapitalmåling, slik at grafen kan sammenligne porteføljene med børsen.
 idempotente tick-funksjonen til å godta den nye modusen. `0010_simulator_push.sql`
 lagrer brukernes egne push-abonnementer med RLS. `0011_restore_simulator_benchmark.sql`
 gjenoppretter lagring av OSEBX-verdien etter at den ble utelatt ved oppdateringen
-av tick-funksjonen i `0009`.
+av tick-funksjonen i `0009`. `0012_insider_simulator.sql` legger til Innside-
+porteføljen med 5 000 kr og lagrer sist forbrukte NewsWeb-signal.
 
 ## 3. Google-innlogging
 
@@ -83,6 +86,7 @@ av tick-funksjonen i `0009`.
 ```bash
 supabase secrets set ALLOWED_EMAILS=<eierens-google-epost>,<annen-bruker>
 supabase functions deploy market-snapshot
+supabase functions deploy insider-trades
 supabase functions deploy nordnet-quote
 ```
 
@@ -97,6 +101,9 @@ Funksjonen cacher TradingView i 10 minutter, NewsWeb i 5 minutter og
 Euronext Growth i 24 timer. Ved feil brukes gammel cache med advarsel når den
 finnes.
 
+`insider-trades` bruker samme `ALLOWED_EMAILS`-allowlist, henter NewsWeb-
+transaksjonskategori 1102 for 30 dager og cacher resultatet i 15 minutter.
+
 `nordnet-quote` tar `{ "ticker": "EQNR", "slug": "equinor-eqnr-xosl" }` og
 returnerer siste kurs, bid, ask, sluttkurs og tidsstempel. Nordnet har ingen
 åpen, uautentisert kurs-API, så funksjonen leser prissnapshottet som ligger i
@@ -106,7 +113,8 @@ allowlist som `market-snapshot`.
 
 ## 5. Simulator og pg_cron
 
-Simulatoren har tre delte papirporteføljer: `swing`, `etrade` og `trend`. Alle
+Simulatoren har fire delte papirporteføljer: `swing`, `etrade`, `trend` og
+`insider`. Alle
 starter med 5 000 kr. `simulator-tick` henter ferske markedsdata, bygger hvert
 modus sitt signal og skriver kjøp, salg og egenkapital til Supabase. Den sender
 aldri ordrer til en megler.
@@ -130,14 +138,16 @@ aldri ordrer til en megler.
      CRON_SECRET=<annen-lang-tilfeldig-verdi>
    ```
 
-   `SIMULATOR_SECRET` brukes når `simulator-tick` kaller `market-snapshot`
-   server-til-server. `CRON_SECRET` brukes av `pg_cron` mot `simulator-tick`.
+   `SIMULATOR_SECRET` brukes når `simulator-tick` kaller `market-snapshot` og
+   `insider-trades` server-til-server. `CRON_SECRET` brukes av `pg_cron` mot
+   `simulator-tick`.
 
-3. Deploy begge funksjonene:
+3. Deploy funksjonene:
 
-   ```bash
-   supabase functions deploy market-snapshot
-   supabase functions deploy simulator-tick --no-verify-jwt
+    ```bash
+    supabase functions deploy market-snapshot
+    supabase functions deploy insider-trades
+    supabase functions deploy simulator-tick --no-verify-jwt
    ```
 
 4. Legg samme verdi som `CRON_SECRET` i Supabase Vault, slik at cron-jobben
@@ -160,7 +170,8 @@ aldri ordrer til en megler.
    begrenser den til faktiske handledager, og
    `0006_simulator_open_delay.sql` flytter første kjøring til 09:05, mens
    `0008_simulator_five_minute_schedule.sql` øker frekvensen til hvert femte
-   minutt. `0009_add_trend_simulator.sql` legger til Trend-porteføljen.
+    minutt. `0009_add_trend_simulator.sql` legger til Trend-porteføljen, mens
+    `0012_insider_simulator.sql` legger til Innside-porteføljen.
    Kontroller den:
 
    ```sql

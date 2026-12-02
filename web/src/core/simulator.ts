@@ -11,6 +11,10 @@ import { buildMarketReport } from "./report";
 import { DEFAULT_CRITERIA, screen } from "./screen";
 import type { MarketSnapshot } from "./snapshot";
 import {
+  parseInsiderTrades,
+  type InsiderTradeSourceItem,
+} from "./insiderTrades";
+import {
   reassessedSwingTarget,
   SWING_MAX_HOLDING_DAYS,
 } from "./swing";
@@ -18,11 +22,12 @@ import {
   buildTrendIdeas,
   TREND_MAX_HOLDING_DAYS,
   TREND_PENDING_DAYS,
+  trendStopPct,
 } from "./trend";
 import type { Stock } from "./types";
 
 /**
- * Forward paper trading for the Swing, Etrade and Trend modes.
+ * Forward paper trading for the Swing, Etrade, Trend and Insider modes.
  *
  * The simulator only decides long trades and never talks to a broker. Each
  * mode has its own 5 000 kr portfolio and can hold at most one stock at a time.
@@ -31,7 +36,12 @@ import type { Stock } from "./types";
  */
 export const SIM_STARTING_CASH = 5_000;
 
-export type SimMode = "swing" | "etrade" | "trend";
+export type SimMode = "swing" | "etrade" | "trend" | "insider";
+
+const INSIDER_MAX_SIGNAL_AGE_MS = 24 * 60 * 60 * 1000;
+const INSIDER_STOP_PCT = 0.05;
+const INSIDER_TARGET_PCT = 0.10;
+const INSIDER_MAX_HOLDING_DAYS = 20;
 
 export interface SimTarget {
   label: string;
@@ -78,6 +88,8 @@ export interface SimPortfolioState {
   cash: number;
   position: SimPosition | null;
   pending: SimPendingOrder | null;
+  /** Highest NewsWeb message id consumed by the insider-buy strategy. */
+  lastSignalId: number | null;
 }
 
 export interface SimTrade {
@@ -106,6 +118,7 @@ export interface SimPortfolioResult {
 
 export interface SimulatorInput {
   snapshot: MarketSnapshot;
+  insiderTrades?: InsiderTradeSourceItem[];
   settings: Settings;
   states: Partial<Record<SimMode, SimPortfolioState>>;
   now?: Date;
@@ -115,6 +128,7 @@ export interface SimulatorInput {
 interface TickContext {
   mode: SimMode;
   snapshot: MarketSnapshot;
+  insiderTrades: InsiderTradeSourceItem[];
   settings: Settings;
   now: Date;
   today: string;
@@ -132,7 +146,7 @@ function money(value: number): number {
 }
 
 export function emptyPortfolioState(cash = SIM_STARTING_CASH): SimPortfolioState {
-  return { cash: money(cash), position: null, pending: null };
+  return { cash: money(cash), position: null, pending: null, lastSignalId: null };
 }
 
 function stockFor(
@@ -612,6 +626,8 @@ function manageTrend(context: TickContext): void {
   }
   const stock = stockFor(context.snapshot, position.ticker);
   const price = updatePrice(position, stock);
+  const held = tradingDaysHeld(position.entryAt, context.now) ?? 0;
+  position.stopPct = trendStopPct(held);
   position.stopPrice = Math.max(
     position.stopPrice,
     money(position.highestPrice * (1 - position.stopPct)),
@@ -627,7 +643,6 @@ function manageTrend(context: TickContext): void {
     return;
   }
 
-  const held = tradingDaysHeld(position.entryAt, context.now) ?? 0;
   if (held >= position.maxHoldingDays) {
     executeSell(context, {
       quantity: position.shares,
@@ -735,10 +750,114 @@ function openTrend(context: TickContext): void {
   };
 }
 
+function manageInsider(context: TickContext): void {
+  const { state, settings } = context;
+  const position = state.position;
+  if (position === null) return;
+
+  const stock = stockFor(context.snapshot, position.ticker);
+  const price = updatePrice(position, stock);
+  position.stopPrice = Math.max(
+    position.stopPrice,
+    money(position.highestPrice * (1 - position.stopPct)),
+  );
+
+  if (price <= position.stopPrice) {
+    executeSell(context, {
+      quantity: position.shares,
+      price,
+      fee: settings.trade.sellFee,
+      reason: "Innside trailing stop",
+    });
+    return;
+  }
+  if (position.targetPrice !== null && price >= position.targetPrice) {
+    executeSell(context, {
+      quantity: position.shares,
+      price,
+      fee: settings.trade.sellFee,
+      reason: "Innside gevinstmål",
+    });
+    return;
+  }
+  const held = tradingDaysHeld(position.entryAt, context.now) ?? 0;
+  if (held >= position.maxHoldingDays) {
+    executeSell(context, {
+      quantity: position.shares,
+      price,
+      fee: settings.trade.sellFee,
+      reason: "Innside tidsstopp",
+    });
+  }
+}
+
+function openInsider(context: TickContext): void {
+  const { state, settings, insiderTrades, now } = context;
+  const previousSignalId = state.lastSignalId;
+  const latestMessageId = insiderTrades.reduce(
+    (latest, item) => Number.isSafeInteger(item.messageId)
+      ? Math.max(latest, item.messageId)
+      : latest,
+    previousSignalId ?? 0,
+  );
+  state.lastSignalId = latestMessageId || null;
+
+  if (context.sold || state.position !== null || insiderTrades.length === 0) {
+    return;
+  }
+
+  const freshBuys = parseInsiderTrades(insiderTrades)
+    .filter((trade) => {
+      const age = now.getTime() - trade.publishedAt.getTime();
+      return trade.action === "buy" &&
+        trade.messageId > (previousSignalId ?? 0) &&
+        Number.isFinite(age) &&
+        age >= 0 &&
+        age <= INSIDER_MAX_SIGNAL_AGE_MS &&
+        insiderTrades.find((item) => item.messageId === trade.messageId)
+          ?.detailAvailable !== false;
+    })
+    .filter((trade) => stockFor(context.snapshot, trade.ticker) !== null)
+    .sort((a, b) =>
+      b.publishedAt.getTime() - a.publishedAt.getTime() ||
+      b.messageId - a.messageId
+    );
+  const signal = freshBuys[0];
+  if (signal === undefined) return;
+
+  const stock = stockFor(context.snapshot, signal.ticker);
+  if (stock === null || !Number.isFinite(stock.close) || stock.close <= 0) return;
+  const shares = Math.floor((state.cash - settings.trade.buyFee) / stock.close);
+  const insiderDetails = [signal.insiderName, signal.role]
+    .filter(Boolean)
+    .join(" · ");
+  const reason =
+    `Innsidekjøp: ${stock.ticker}` +
+    (insiderDetails ? ` – ${insiderDetails}` : "") +
+    (signal.shares !== null
+      ? `; meldt kjøp ${signal.shares.toLocaleString("nb-NO")} aksjer`
+      : "; kjøpsantall ikke oppgitt") +
+    `; NewsWeb ${signal.publishedAt.toISOString().slice(0, 16)}`;
+
+  executeBuy(context, {
+    ticker: stock.ticker,
+    shares,
+    price: stock.close,
+    fee: settings.trade.buyFee,
+    reason,
+    stopPrice: money(stock.close * (1 - INSIDER_STOP_PCT)),
+    stopPct: INSIDER_STOP_PCT,
+    targetPrice: money(stock.close * (1 + INSIDER_TARGET_PCT)),
+    targets: [],
+    maxHoldingDays: INSIDER_MAX_HOLDING_DAYS,
+  });
+}
+
 function tick(
   mode: SimMode,
   state: SimPortfolioState,
   snapshot: MarketSnapshot,
+  insiderTrades: InsiderTradeSourceItem[],
   settings: Settings,
   now: Date,
   today: string,
@@ -746,6 +865,7 @@ function tick(
   const context: TickContext = {
     mode,
     snapshot,
+    insiderTrades,
     settings,
     now,
     today,
@@ -753,6 +873,7 @@ function tick(
       cash: money(state.cash),
       position: state.position === null ? null : { ...state.position },
       pending: state.pending === null ? null : { ...state.pending },
+      lastSignalId: state.lastSignalId ?? null,
     },
     trades: [],
     sold: false,
@@ -765,9 +886,12 @@ function tick(
   } else if (mode === "etrade") {
     manageEtrade(context);
     openEtrade(context);
-  } else {
+  } else if (mode === "trend") {
     manageTrend(context);
     openTrend(context);
+  } else {
+    manageInsider(context);
+    openInsider(context);
   }
 
   const positionValue =
@@ -796,9 +920,19 @@ export function runSimulatorTick(input: SimulatorInput): SimPortfolioResult[] {
   const now = input.now ?? new Date();
   const today = input.today ?? now.toISOString().slice(0, 10);
   const results: SimPortfolioResult[] = [];
-  for (const mode of ["swing", "etrade", "trend"] as const) {
+  for (const mode of ["swing", "etrade", "trend", "insider"] as const) {
     const state = input.states[mode] ?? emptyPortfolioState();
-    results.push(tick(mode, state, input.snapshot, input.settings, now, today));
+    results.push(
+      tick(
+        mode,
+        state,
+        input.snapshot,
+        input.insiderTrades ?? [],
+        input.settings,
+        now,
+        today,
+      ),
+    );
   }
   return results;
 }

@@ -185,6 +185,7 @@ describe("SimulatorPage", () => {
     expect(text).toContain("Swing");
     expect(text).toContain("Etrade");
     expect(text).toContain("Trend");
+    expect(text).toContain("Innside");
     expect(text).toContain("Utvikling");
     expect(text).toContain("OSEBX");
     expect(text).toContain("Kjøp og salg");
@@ -215,6 +216,10 @@ describe("SimulatorPage", () => {
     expect(
       screen.getByRole("tabpanel", { name: "Trend" }).textContent,
     ).not.toContain("Etrade: OET – Breakout");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Innside/ }));
+    expect(screen.getByRole("tabpanel", { name: "Innside" }).textContent)
+      .toContain("Ingen handler ennå");
   });
 
   it("explains the empty state before the first tick", () => {

@@ -3,15 +3,15 @@ import { atrPct, averageTurnover, type Stock } from "./types";
 /**
  * Medium-term, long-only trend strategy for the third paper portfolio.
  * It buys a nearby prior-session breakout only when the broader trend is
- * positive, then leaves the full position open behind a volatility stop.
+ * positive, then leaves the full position open behind a tightening trailing
+ * stop.
  */
 export const TREND_BREAKOUT_BUFFER = 0.003;
 export const TREND_MAX_ENTRY_DISTANCE = 0.05;
-export const TREND_STOP_ATR_MULTIPLE = 2;
-export const TREND_MIN_STOP_PCT = 0.05;
-export const TREND_MAX_STOP_PCT = 0.1;
 export const TREND_PENDING_DAYS = 5;
 export const TREND_MAX_HOLDING_DAYS = 60;
+export const TREND_INITIAL_STOP_PCT = 0.05;
+export const TREND_FINAL_STOP_PCT = 0.01;
 const TREND_MIN_AVERAGE_TURNOVER = 3_000_000;
 
 export interface TrendIdea {
@@ -27,6 +27,17 @@ export interface TrendIdea {
 
 function clamp(value: number, min = 0, max = 1): number {
   return Math.max(min, Math.min(max, value));
+}
+
+/** Tighten the trailing distance linearly from 5% to 1% over 60 trading days. */
+export function trendStopPct(heldTradingDays: number): number {
+  const progress = clamp(
+    (Math.max(1, heldTradingDays) - 1) / (TREND_MAX_HOLDING_DAYS - 1),
+  );
+  return (
+    TREND_INITIAL_STOP_PCT -
+    progress * (TREND_INITIAL_STOP_PCT - TREND_FINAL_STOP_PCT)
+  );
 }
 
 function eligible(stock: Stock): boolean {
@@ -95,12 +106,7 @@ export function buildTrendIdeas(
     }
     const trigger = stock.previousDayHigh! * (1 + TREND_BREAKOUT_BUFFER);
     const entry = Math.max(stock.close, trigger);
-    const atr = atrPct(stock)!;
-    const stopPct = clamp(
-      atr * TREND_STOP_ATR_MULTIPLE,
-      TREND_MIN_STOP_PCT,
-      TREND_MAX_STOP_PCT,
-    );
+    const stopPct = TREND_INITIAL_STOP_PCT;
     const shares = Math.floor(Math.max(0, capital - buyFee) / entry);
     const invalidation = stock.sma20! * 0.99;
     if (shares <= 0 || invalidation >= stock.close) {

@@ -1,4 +1,4 @@
-// Scheduled paper-trading tick for the swing and Etrade portfolios.
+// Scheduled paper-trading tick for all simulator portfolios.
 //
 // Deploy with:
 //   supabase functions deploy simulator-tick --no-verify-jwt
@@ -32,7 +32,7 @@ import {
 } from "./strategy.mjs";
 
 const MAX_SNAPSHOT_AGE_MS = 15 * 60 * 1000;
-const MODES: SimMode[] = ["swing", "etrade", "trend"];
+const MODES: SimMode[] = ["swing", "etrade", "trend", "insider"];
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -127,6 +127,7 @@ async function sendTradeNotifications(trades: TradeNotification[]): Promise<void
     swing: "Swing",
     etrade: "Etrade",
     trend: "Trend",
+    insider: "Innside",
   };
 
   await Promise.all(
@@ -188,10 +189,34 @@ async function fetchSnapshot(): Promise<RawSnapshot> {
   return (await response.json()) as RawSnapshot;
 }
 
+async function fetchInsiderTrades(): Promise<Record<string, unknown>[]> {
+  if (!simulatorSecret) {
+    throw new Error("SIMULATOR_SECRET is not configured");
+  }
+  const response = await fetch(`${url}/functions/v1/insider-trades`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${serviceRoleKey}`,
+      "x-internal-secret": simulatorSecret,
+    },
+    body: "{}",
+  });
+  if (!response.ok) {
+    throw new Error(
+      `insider-trades ${response.status}: ${await response.text()}`,
+    );
+  }
+  const payload = await response.json() as { items?: unknown };
+  return Array.isArray(payload.items)
+    ? payload.items as Record<string, unknown>[]
+    : [];
+}
+
 async function loadStates(): Promise<Record<SimMode, SimPortfolioState>> {
   const { data, error } = await admin
     .from("sim_portfolios")
-    .select("mode,cash,position,pending");
+    .select("mode,cash,position,pending,last_signal_id");
   if (error) {
     throw new Error(`Could not load simulator state: ${error.message}`);
   }
@@ -207,6 +232,9 @@ async function loadStates(): Promise<Record<SimMode, SimPortfolioState>> {
       cash: Number(row.cash),
       position: row.position ?? null,
       pending: row.pending ?? null,
+      lastSignalId: row.last_signal_id === null || row.last_signal_id === undefined
+        ? null
+        : Number(row.last_signal_id),
     };
   }
   return states;
@@ -251,8 +279,13 @@ serve(async (request) => {
     }
 
     const states = await loadStates();
+    const insiderTrades = await fetchInsiderTrades().catch((error) => {
+      console.warn("Could not load insider trade signals", errorMessage(error));
+      return [];
+    });
     const results = runSimulatorTick({
       snapshot,
+      insiderTrades,
       settings: DEFAULT_SETTINGS,
       states,
       now,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTrendIdeas } from "./trend";
+import { buildTrendIdeas, trendStopPct } from "./trend";
 import type { Stock } from "./types";
 
 function makeStock(overrides: Partial<Stock> = {}): Stock {
@@ -44,9 +44,15 @@ describe("buildTrendIdeas", () => {
     expect(idea.trigger).toBeCloseTo(100.2 * 1.003);
     expect(idea.invalidation).toBeCloseTo(96 * 0.99);
     expect(idea.entry).toBe(idea.trigger);
-    expect(idea.stopPct).toBeCloseTo(0.06);
-    expect(idea.stopPrice).toBeCloseTo(idea.entry * 0.94);
+    expect(idea.stopPct).toBeCloseTo(0.05);
+    expect(idea.stopPrice).toBeCloseTo(idea.entry * 0.95);
     expect(idea.shares).toBe(49);
+  });
+
+  it("tightens the trailing distance from 5% to 1% over 60 trading days", () => {
+    expect(trendStopPct(1)).toBeCloseTo(0.05);
+    expect(trendStopPct(30)).toBeCloseTo(0.03);
+    expect(trendStopPct(60)).toBeCloseTo(0.01);
   });
 
   it("rejects weak, overextended, illiquid and Euronext Growth stocks", () => {

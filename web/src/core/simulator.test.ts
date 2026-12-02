@@ -13,6 +13,7 @@ import {
 } from "./simulator";
 import type { MarketSnapshot } from "./snapshot";
 import type { Stock, Universe } from "./types";
+import type { InsiderTradeSourceItem } from "./insiderTrades";
 
 const NOW = new Date("2026-11-05T10:00:00+01:00");
 const TODAY = "2026-11-05";
@@ -84,8 +85,16 @@ function run(
   snapshot: MarketSnapshot,
   now: Date = NOW,
   settings: Settings = DEFAULT_SETTINGS,
+  insiderTrades: InsiderTradeSourceItem[] = [],
 ) {
-  return runSimulatorTick({ snapshot, settings, states, now, today: TODAY });
+  return runSimulatorTick({
+    snapshot,
+    insiderTrades,
+    settings,
+    states,
+    now,
+    today: TODAY,
+  });
 }
 
 function seedPosition(
@@ -94,6 +103,7 @@ function seedPosition(
   return {
     cash: 0,
     pending: null,
+    lastSignalId: null,
     position: {
       ticker: "HOLD",
       shares: 40,
@@ -142,7 +152,63 @@ describe("runSimulatorTick", () => {
       cash: 5_000,
       position: null,
       pending: null,
+      lastSignalId: null,
     });
+  });
+
+  it("buys a fresh NewsWeb insider purchase with the 5,000 kr one-position portfolio", () => {
+    const signal: InsiderTradeSourceItem = {
+      messageId: 700001,
+      ticker: "TEST",
+      company: "Test ASA",
+      title: "Mandatory notification of trade",
+      publishedAt: new Date(NOW.getTime() - 5 * 60_000).toISOString(),
+      markets: ["XOSL"],
+      body: "Ola Nordmann, CEO, bought 1,000 shares for an average price of NOK 95 per share.",
+      url: "https://newsweb.oslobors.no/message/700001",
+      detailAvailable: true,
+    };
+    const result = run({}, makeSnapshot([makeStock()]), NOW, DEFAULT_SETTINGS, [signal]);
+    const state = stateFor(result, "insider");
+    const [buy] = tradesFor(result, "insider");
+
+    expect(buy.side).toBe("buy");
+    expect(buy.ticker).toBe("TEST");
+    expect(buy.quantity).toBe(49);
+    expect(buy.fee).toBe(29);
+    expect(buy.reason).toContain("Innsidekjøp: TEST");
+    expect(buy.reason).toContain("Ola Nordmann · CEO");
+    expect(state.position?.stopPrice).toBe(95);
+    expect(state.position?.targetPrice).toBe(110);
+    expect(state.position?.maxHoldingDays).toBe(20);
+    expect(state.lastSignalId).toBe(700001);
+    expect(state.cash).toBe(71);
+  });
+
+  it("consumes old insider signals and will not buy the same notice twice", () => {
+    const signal: InsiderTradeSourceItem = {
+      messageId: 700002,
+      ticker: "TEST",
+      company: "Test ASA",
+      title: "Mandatory notification of trade",
+      publishedAt: new Date(NOW.getTime() - 2 * 24 * 60 * 60_000).toISOString(),
+      markets: ["XOSL"],
+      body: "Ola Nordmann, CEO, bought 1,000 shares for an average price of NOK 95 per share.",
+      url: "https://newsweb.oslobors.no/message/700002",
+      detailAvailable: true,
+    };
+    const first = run({}, makeSnapshot([makeStock()]), NOW, DEFAULT_SETTINGS, [signal]);
+    expect(tradesFor(first, "insider")).toHaveLength(0);
+    expect(stateFor(first, "insider").lastSignalId).toBe(700002);
+
+    const next = run(
+      { insider: { ...emptyPortfolioState(), lastSignalId: 700002 } },
+      makeSnapshot([makeStock()]),
+      NOW,
+      DEFAULT_SETTINGS,
+      [signal],
+    );
+    expect(tradesFor(next, "insider")).toHaveLength(0);
   });
 
   it("buys the swing report's main candidate and charges the buy fee", () => {
@@ -190,14 +256,14 @@ describe("runSimulatorTick", () => {
     expect(stateFor(second, "trend").cash).toBeLessThan(100);
   });
 
-  it("trails the trend position instead of taking a fixed profit", () => {
+  it("trails the trend position with a 5% distance on the entry day", () => {
     const raisedStop = run(
       {
         trend: seedPosition({
           ticker: "HOLD",
           targetPrice: null,
           targets: [],
-          stopPct: 0.06,
+          stopPct: 0.05,
           stopPrice: 94,
           maxHoldingDays: 60,
         }),
@@ -206,7 +272,7 @@ describe("runSimulatorTick", () => {
     );
 
     expect(tradesFor(raisedStop, "trend")).toHaveLength(0);
-    expect(stateFor(raisedStop, "trend").position?.stopPrice).toBeCloseTo(112.8);
+    expect(stateFor(raisedStop, "trend").position?.stopPrice).toBeCloseTo(114);
 
     const exited = run(
       { trend: stateFor(raisedStop, "trend") },

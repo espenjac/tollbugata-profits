@@ -6,6 +6,7 @@ import { useAuth } from "./lib/auth-context";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EtradePage } from "./pages/EtradePage";
 import { JournalPage } from "./pages/JournalPage";
+import { InsiderTradesPage } from "./pages/InsiderTradesPage";
 import { SimulatorPage } from "./pages/SimulatorPage";
 import { TrendlinesPage } from "./pages/TrendlinesPage";
 
@@ -38,6 +39,7 @@ export default function App() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/etrade" element={<EtradePage />} />
           <Route path="/trendlinjer" element={<TrendlinesPage />} />
+          <Route path="/innsidehandler" element={<InsiderTradesPage />} />
           <Route path="/simulator" element={<SimulatorPage userId={user.id} />} />
           <Route path="/logg" element={<JournalPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

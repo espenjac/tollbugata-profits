@@ -20,6 +20,7 @@ import {
   type RawSnapshot,
 } from "../core/snapshot";
 import type { MarketReport } from "../core/types";
+import type { InsiderTradeSourceItem } from "../core/insiderTrades";
 import type {
   SimEquity,
   SimMode,
@@ -92,6 +93,34 @@ export async function fetchMarketSnapshot(): Promise<MarketSnapshot> {
     throw new Error(await edgeFunctionErrorMessage(error));
   }
   return parseMarketSnapshot(data ?? {});
+}
+
+export interface InsiderTradeFeed {
+  items: InsiderTradeSourceItem[];
+  fromDate: string;
+  toDate: string;
+  fetchedAt: string;
+  source: "live" | "cache" | "stale-cache";
+  warning: string | null;
+}
+
+export async function fetchInsiderTradeFeed(): Promise<InsiderTradeFeed> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke<InsiderTradeFeed>(
+    "insider-trades",
+    { method: "POST", body: {} },
+  );
+  if (error) {
+    throw new Error(await edgeFunctionErrorMessage(error));
+  }
+  return data ?? {
+    items: [],
+    fromDate: "",
+    toDate: "",
+    fetchedAt: new Date().toISOString(),
+    source: "live",
+    warning: "NewsWeb returnerte ingen data.",
+  };
 }
 
 export interface NordnetQuote {

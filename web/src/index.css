@@ -2107,7 +2107,7 @@ th button.sort-active {
 
 .sim-summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
 }
 
@@ -2132,6 +2132,12 @@ th button.sort-active {
 .sim-summary-trend {
   background:
     linear-gradient(160deg, rgba(189, 138, 255, 0.08), transparent 45%),
+    var(--panel);
+}
+
+.sim-summary-insider {
+  background:
+    linear-gradient(160deg, rgba(240, 164, 93, 0.08), transparent 45%),
     var(--panel);
 }
 
@@ -2323,6 +2329,11 @@ th button.sort-active {
   background: #bd8aff;
 }
 
+.sim-legend-insider .sim-legend-dot,
+.sim-legend-dot-insider {
+  background: #f0a45d;
+}
+
 .sim-legend-benchmark .sim-legend-dot,
 .sim-legend-dot-benchmark {
   background: #f0b429;
@@ -2454,6 +2465,81 @@ th button.sort-active {
 
   .sim-chart-legend-inline {
     display: none;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1080px) {
+  .sim-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.insider-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.insider-controls label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.insider-controls select {
+  min-height: 2.55rem;
+  min-width: 11rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--text-strong);
+}
+
+.insider-action {
+  display: inline-flex;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.insider-action-buy {
+  background: rgba(52, 211, 153, 0.13);
+  color: #77e6ba;
+}
+
+.insider-action-sell {
+  background: rgba(251, 113, 133, 0.13);
+  color: #ffa1b0;
+}
+
+.insider-action-other,
+.insider-action-unknown {
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.insider-radar-notes {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .insider-controls {
+    width: 100%;
+  }
+
+  .insider-controls label,
+  .insider-controls select {
+    width: 100%;
   }
 }
 
@@ -3018,6 +3104,18 @@ th button.sort-active {
   .stock-mobile-tools .btn {
     padding-right: 0.7rem;
     padding-left: 0.7rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .main-nav {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .main-nav a {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 }
 
