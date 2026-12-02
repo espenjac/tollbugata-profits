@@ -2523,6 +2523,40 @@ th button.sort-active {
   color: var(--muted);
 }
 
+.insider-stock-cell {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 12rem;
+}
+
+.insider-stock-cell > .muted {
+  white-space: normal;
+}
+
+.insider-performance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-top: 0.12rem;
+}
+
+.insider-performance span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.22rem;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.insider-performance small {
+  color: var(--muted);
+  font-size: 0.63rem;
+}
+
 .insider-radar-notes {
   display: grid;
   gap: 0.45rem;

@@ -191,17 +191,14 @@ export function InsiderTradesPage() {
               <thead>
                 <tr>
                   <th scope="col">Meldt</th>
-                  <th scope="col">Selskap</th>
+                  <th scope="col">Selskap · kursutvikling</th>
                   <th scope="col">Type</th>
                   <th scope="col">Innsider / rolle</th>
                   <th scope="col">Antall aksjer</th>
-                  <th scope="col">Kurs</th>
+                  <th scope="col">Handelskurs</th>
                   <th scope="col">Kjøpsverdi</th>
                   <th scope="col">Kjøpere samme dag</th>
                   <th scope="col">Økning i beholdning</th>
-                  <th scope="col">Siste dag</th>
-                  <th scope="col">Siste 7 dager</th>
-                  <th scope="col">Siste måned*</th>
                   <th scope="col">Kilde</th>
                 </tr>
               </thead>
@@ -242,8 +239,18 @@ function TradeRow({ trade }: { trade: InsiderTrade }) {
     <tr>
       <td>{formatDateTime(trade.publishedAt)}</td>
       <td>
-        <strong>{trade.ticker}</strong>
-        <span className="muted"> · {trade.company}</span>
+        <div className="insider-stock-cell">
+          <strong>{trade.ticker}</strong>
+          <span className="muted">{trade.company}</span>
+          <div
+            className="insider-performance"
+            aria-label={`${trade.ticker} kursutvikling`}
+          >
+            <span><small>Dag</small>{percent(trade.dayReturn)}</span>
+            <span><small>7 dager</small>{percent(trade.weekReturn)}</span>
+            <span><small>1 måned</small>{percent(trade.monthReturn)}</span>
+          </div>
+        </div>
       </td>
       <td>
         <span className={`insider-action insider-action-${trade.action}`}>
@@ -265,9 +272,6 @@ function TradeRow({ trade }: { trade: InsiderTrade }) {
           : "1 kjent"}
       </td>
       <td>{percent(trade.holdingIncreasePct === null ? null : trade.holdingIncreasePct / 100)}</td>
-      <td>{percent(trade.dayReturn)}</td>
-      <td>{percent(trade.weekReturn)}</td>
-      <td>{percent(trade.monthReturn)}</td>
       <td>
         <a href={trade.url} target="_blank" rel="noreferrer">
           {trade.title || "NewsWeb"}

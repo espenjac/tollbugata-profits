@@ -57,12 +57,23 @@ describe("InsiderTradesPage", () => {
   });
 
   it("shows latest insider trades first and links to the original NewsWeb notice", async () => {
-    render(<InsiderTradesPage />);
+    mockFetch.snapshot.mockResolvedValue({
+      universe: {
+        stocks: [{ ticker: "ABC", dayReturn: 0.01, weekReturn: 0.05, monthReturn: -0.1 }],
+      },
+    });
+    const { container } = render(<InsiderTradesPage />);
 
     await screen.findByText("Kjøp av aksjer meldt av CEO");
     const rows = screen.getAllByRole("row");
     expect(rows[1].textContent).toContain("Kjøp av aksjer meldt av CEO");
     expect(rows[2].textContent).toContain("Salg av aksjer meldt av CFO");
+    expect(rows[1].textContent).toContain("Dag");
+    expect(rows[1].textContent).toContain("7 dager");
+    expect(rows[1].textContent).toContain("1 måned");
+    expect(screen.getByRole("columnheader", { name: "Handelskurs" })).toBeTruthy();
+    expect(container.querySelector(".insider-performance")?.textContent?.match(/%/g))
+      .toHaveLength(3);
     expect(screen.getByRole("link", { name: "Kjøp av aksjer meldt av CEO" }).getAttribute("href"))
       .toBe("https://newsweb.oslobors.no/message/2");
   });
