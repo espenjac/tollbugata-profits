@@ -2320,7 +2320,7 @@ function parseDecimal(value) {
 	} else if (comma >= 0 || dot >= 0) {
 		const at = Math.max(comma, dot);
 		const decimals = text.length - at - 1;
-		if (decimals > 0 && decimals <= 2) text = `${text.slice(0, at).replace(/[.,]/g, "")}.${text.slice(at + 1)}`;
+		if (decimals > 0 && (decimals <= 2 || decimals === 4)) text = `${text.slice(0, at).replace(/[.,]/g, "")}.${text.slice(at + 1)}`;
 		else text = text.replace(/[.,]/g, "");
 	}
 	const parsed = Number(text);
@@ -2370,6 +2370,7 @@ function holdingAfter(body) {
 var ROLE_PATTERNS = [
 	[/\b(?:CEO|chief executive officer|group chief executive|administrerende direktør|konsernsjef)\b/i, "CEO"],
 	[/\b(?:CFO|chief financial officer|finansdirektør)\b/i, "CFO"],
+	[/\b(?:vice[ -]?chair(?:man|person)?|deputy chair(?:man|person)?)\b/i, "Nestleder"],
 	[/\b(?:chair(?:man|person|woman)? of the board|board chair|styreleder)\b/i, "Styreleder"],
 	[/\b(?:COO|chief operating officer|driftsdirektør)\b/i, "COO"],
 	[/\b(?:CTO|chief technology officer)\b/i, "CTO"],
@@ -2377,11 +2378,12 @@ var ROLE_PATTERNS = [
 	[/\b(?:primary insider|primærinnsider|PDMR)\b/i, "Primærinnsider"]
 ];
 function personAndRole(body) {
+	const transactionBody = body.split(/\b(?:contact persons?|contact|for further information|investor relations|media contact)\b/i, 1)[0];
 	let role = null;
 	let roleMatch = null;
 	let firstRoleMatch = null;
 	for (const [pattern, label] of ROLE_PATTERNS) {
-		const match = pattern.exec(body);
+		const match = pattern.exec(transactionBody);
 		if (match) {
 			if (!firstRoleMatch || match.index < firstRoleMatch.index) {
 				firstRoleMatch = match;
@@ -2395,11 +2397,16 @@ function personAndRole(body) {
 		role: null
 	};
 	const namedRoleMatch = firstRoleMatch ?? roleMatch;
-	const before = body.slice(Math.max(0, namedRoleMatch.index - 100), namedRoleMatch.index);
-	const after = body.slice(namedRoleMatch.index + namedRoleMatch[0].length, namedRoleMatch.index + namedRoleMatch[0].length + 100);
+	const before = transactionBody.slice(Math.max(0, namedRoleMatch.index - 100), namedRoleMatch.index);
+	const after = transactionBody.slice(namedRoleMatch.index + namedRoleMatch[0].length, namedRoleMatch.index + namedRoleMatch[0].length + 150);
 	const beforeMatch = /([\p{Lu}][\p{L}'’.-]+(?:\s+[\p{Lu}][\p{L}'’.-]+){1,3})\s*,?\s*$/u.exec(before);
 	if (beforeMatch) return {
 		name: beforeMatch[1].trim(),
+		role
+	};
+	const relatedInsider = /\b(?:related party to|closely associated with|associated with)[\s\S]{0,150}?([\p{Lu}][\p{L}'’.-]+\s+[\p{Lu}][\p{L}'’.-]+),\s*(?=(?:has|holds|owns|bought|sold|acquired|purchased|is|was)\b)/u.exec(transactionBody);
+	if (relatedInsider) return {
+		name: relatedInsider[1].trim(),
 		role
 	};
 	return {

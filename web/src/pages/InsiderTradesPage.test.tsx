@@ -72,6 +72,8 @@ describe("InsiderTradesPage", () => {
     expect(rows[1].textContent).toContain("7 dager");
     expect(rows[1].textContent).toContain("1 måned");
     expect(screen.getByRole("columnheader", { name: "Handelskurs" })).toBeTruthy();
+    expect(rows[1].querySelector(".insider-ticker-link")?.getAttribute("href"))
+      .toBe("https://www.nordnet.no/aksjer/kurser/abc-xosl");
     expect(container.querySelector(".insider-performance")?.textContent?.match(/%/g))
       .toHaveLength(3);
     expect(screen.getByRole("link", { name: "Kjøp av aksjer meldt av CEO" }).getAttribute("href"))

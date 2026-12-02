@@ -72,6 +72,29 @@ describe("parseInsiderTrades", () => {
     expect(trade.role).toBe("CEO");
   });
 
+  it("keeps four-decimal share prices in NOK and uses the transaction insider, not a contact", () => {
+    const [protector, varEnergi] = parseInsiderTrades([
+      item(
+        5,
+        "2026-12-01T14:08:05Z",
+        "AWC AS, a related party to vice chairman in Protector Forsikring ASA Arve Ree, has today acquired 92,367 shares in Protector Forsikring ASA at a price of NOK 496.0283 per share. Following this transaction, AWC AS holds 18,481,942 shares in Protector Forsikring ASA. Contact persons, Protector Forsikring ASA: Chief Financial Officer Amund Grønvold Skoglund.",
+      ),
+      item(
+        6,
+        "2026-12-01T12:25:24Z",
+        "Employee representative to the Board, Finn Volrat Pettersen in Vår Energi has bought 4500 shares in the company at a price of NOK 44.4013 per share. Following the transaction, Finn Volrat Pettersen holds a total of 33 782 shares.",
+      ),
+    ]);
+
+    expect(protector.priceNok).toBe(496.0283);
+    expect(protector.valueNok).toBeCloseTo(92_367 * 496.0283, 2);
+    expect(protector.insiderName).toBe("Arve Ree");
+    expect(protector.role).toBe("Nestleder");
+    expect(protector.insiderName).not.toContain("Amund");
+    expect(varEnergi.priceNok).toBe(44.4013);
+    expect(varEnergi.valueNok).toBeCloseTo(4500 * 44.4013, 2);
+  });
+
   it("sorts by size, cluster, ownership increase, leadership role and decline", () => {
     const trades = parseInsiderTrades([
       item(1, "2026-12-01T10:00:00Z", "Per Person, board member, bought 1,000 shares at NOK 10 per share."),

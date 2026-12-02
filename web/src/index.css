@@ -2564,6 +2564,16 @@ th button.sort-active {
   white-space: normal;
 }
 
+.insider-ticker-link {
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.insider-ticker-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 .insider-performance {
   display: flex;
   flex-wrap: wrap;

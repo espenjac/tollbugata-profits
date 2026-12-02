@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ErrorPanel, InlineNotice, LoadingView } from "../components/ui";
 import { formatDateTime, formatNumber } from "../core/format";
+import { nordnetUrlForTicker } from "../core/nordnet";
 import {
   parseInsiderTrades,
   sortInsiderTrades,
@@ -22,13 +23,13 @@ function percent(value: number | null): string {
     }).format(value);
 }
 
-function nok(value: number | null): string {
+function nok(value: number | null, maximumFractionDigits = 0): string {
   return value === null
     ? "—"
     : new Intl.NumberFormat("nb-NO", {
       style: "currency",
       currency: "NOK",
-      maximumFractionDigits: 0,
+      maximumFractionDigits,
     }).format(value);
 }
 
@@ -235,12 +236,25 @@ export function InsiderTradesPage() {
 }
 
 function TradeRow({ trade }: { trade: InsiderTrade }) {
+  const nordnetUrl = nordnetUrlForTicker(trade.ticker);
   return (
     <tr>
       <td>{formatDateTime(trade.publishedAt)}</td>
       <td>
         <div className="insider-stock-cell">
-          <strong>{trade.ticker}</strong>
+          <strong>
+            {nordnetUrl ? (
+              <a
+                className="insider-ticker-link"
+                href={nordnetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`${trade.ticker} hos Nordnet`}
+              >
+                {trade.ticker}
+              </a>
+            ) : trade.ticker}
+          </strong>
           <span className="muted">{trade.company}</span>
           <div
             className="insider-performance"
@@ -262,7 +276,7 @@ function TradeRow({ trade }: { trade: InsiderTrade }) {
         {trade.role ? <span className="muted"> · {trade.role}</span> : null}
       </td>
       <td>{formatNumber(trade.shares)}</td>
-      <td>{trade.priceNok === null ? "—" : nok(trade.priceNok)}</td>
+      <td>{trade.priceNok === null ? "—" : nok(trade.priceNok, 4)}</td>
       <td>{nok(trade.action === "buy" ? trade.valueNok : null)}</td>
       <td>
         {trade.simultaneousBuyers === null
