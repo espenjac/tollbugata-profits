@@ -187,7 +187,7 @@ export function InsiderTradesPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="insider-trades-table">
               <thead>
                 <tr>
                   <th scope="col">Meldt</th>

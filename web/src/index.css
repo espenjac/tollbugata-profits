@@ -2529,6 +2529,37 @@ th button.sort-active {
   min-width: 12rem;
 }
 
+.insider-trades-table {
+  width: 100%;
+  min-width: 100%;
+  table-layout: auto;
+  white-space: normal;
+}
+
+.insider-trades-table th,
+.insider-trades-table td {
+  white-space: normal;
+}
+
+.insider-trades-table th:nth-child(2),
+.insider-trades-table td:nth-child(2) {
+  min-width: 16rem;
+}
+
+.insider-trades-table th:last-child,
+.insider-trades-table td:last-child {
+  min-width: 16rem;
+}
+
+.insider-trades-table td:nth-child(1),
+.insider-trades-table td:nth-child(5),
+.insider-trades-table td:nth-child(6),
+.insider-trades-table td:nth-child(7),
+.insider-trades-table td:nth-child(8),
+.insider-trades-table td:nth-child(9) {
+  white-space: nowrap;
+}
+
 .insider-stock-cell > .muted {
   white-space: normal;
 }
@@ -2555,6 +2586,12 @@ th button.sort-active {
 .insider-performance small {
   color: var(--muted);
   font-size: 0.63rem;
+}
+
+@media (min-width: 1400px) {
+  .app-main:has(.insider-trades-page) {
+    width: min(1800px, 100%);
+  }
 }
 
 .insider-radar-notes {
